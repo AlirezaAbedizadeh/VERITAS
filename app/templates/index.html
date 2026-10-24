@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>VERITAS - Comprehensive Forensics</title>
+    <script src="https://cdn.tailwindcss.com?plugins=typography"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        body { background-color: #0b0f19; color: #f1f5f9; font-family: sans-serif; }
+        .spinner { border-top-color: #6366f1; animation: spinner 0.8s linear infinite; border-radius: 50%; border: 2px solid transparent; width: 16px; height: 16px; display: inline-block; }
+        @keyframes spinner { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+        .custom-scroll::-webkit-scrollbar-thumb { background-color: #334155; border-radius: 10px; }
+        
+        .prose table { border-collapse: collapse; width: 100%; font-size: 11px; }
+        .prose th { background-color: #1e293b; color: #cbd5e1; padding: 6px; border: 1px solid #334155; }
+        .prose td { padding: 6px; border: 1px solid #334155; color: #94a3b8; }
+    </style>
+</head>
+<body class="p-6 md:p-10 max-w-7xl mx-auto space-y-6">
+    <header class="flex items-center justify-between border-b border-slate-800 pb-4">
+        <div>
+            <h1 class="text-2xl font-bold text-indigo-400">VERITAS News Provenance</h1>
+            <p class="text-xs text-slate-400">Micro-Agent Network: Debate + Timeline + Deep Corroboration</p>
+        </div>
+        <div class="flex items-center gap-3">
+            <a href="/api/architecture" target="_blank" class="text-xs bg-indigo-600/20 text-indigo-400 hover:bg-indigo-600/40 px-3 py-1.5 rounded-lg border border-indigo-500/30 transition flex items-center">
+                <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                View Agentic Graph
+            </a>
+            <div class="text-xs bg-slate-800 text-slate-300 px-3 py-1.5 rounded-lg border border-slate-700">
+                Status: <span id="headerStatus" class="text-emerald-400 font-mono">Ready</span>
+            </div>
+        </div>
+    </header>
+
+    <section class="bg-slate-900/80 p-6 rounded-2xl border border-slate-800 space-y-4">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <input id="inputUrl" type="text" placeholder="Article URL (Optional)" class="bg-slate-800 p-3 rounded-xl text-white text-sm border border-slate-700 focus:outline-none focus:border-indigo-500">
+            <input id="headline" type="text" placeholder="Headline / Claim *" class="md:col-span-2 bg-slate-800 p-3 rounded-xl text-white text-sm border border-slate-700 focus:outline-none focus:border-indigo-500">
+        </div>
+        <textarea id="rawText" rows="3" placeholder="Full Article Body Text..." class="w-full bg-slate-800 p-3 rounded-xl text-white text-sm border border-slate-700 focus:outline-none focus:border-indigo-500"></textarea>
+        <button id="startBtn" onclick="startAudit()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 rounded-xl transition text-sm shadow-lg shadow-indigo-600/30">
+            Launch Comprehensive Verification Pipeline →
+        </button>
+    </section>
+
+    <details id="thinkDetails" class="hidden bg-slate-800/40 rounded-2xl border border-slate-700 overflow-hidden shadow-inner" open>
+        <summary class="cursor-pointer p-4 text-sm font-semibold text-slate-300 flex items-center hover:bg-slate-800/80 transition select-none">
+            <span id="thinkSpinner" class="spinner mr-3 border-slate-400"></span>
+            <span id="thinkTitle" class="text-indigo-300">Agents are working...</span>
+        </summary>
+        <div class="p-5 pt-1 text-xs font-mono space-y-2 max-h-72 overflow-y-auto custom-scroll" id="thinkLogs"></div>
+    </details>
+
+    <div id="thinkingSteps" class="hidden bg-slate-900 p-6 rounded-2xl border border-slate-800 space-y-4">
+        <ul id="stepList" class="space-y-3 text-sm text-slate-400 font-mono grid grid-cols-1 md:grid-cols-2 gap-x-4"></ul>
+    </div>
+
+    <div id="hitlBox" class="hidden bg-amber-950/40 border-2 border-amber-500 p-6 rounded-2xl space-y-4">
+        <h2 id="hitlTitle" class="text-amber-400 font-bold text-lg">⚠️ Human-in-the-Loop Interruption</h2>
+        <div id="hitlReasons" class="text-xs text-slate-300 space-y-1"></div>
+        <p id="hitlPrompt" class="text-xs text-amber-300 font-medium"></p>
+        <div class="flex gap-2">
+            <input id="defenseInput" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-sm text-white">
+            <button onclick="submitDefense()" class="bg-amber-500 text-slate-950 font-bold px-4 rounded-xl text-sm whitespace-nowrap">Submit Response</button>
+        </div>
+    </div>
+
+    <div id="results" class="hidden space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800 lg:col-span-2">
+                <div class="flex justify-between items-start">
+                    <span class="text-xs text-slate-400">Supreme Judge Credibility Score</span>
+                    <span id="tokenAuditBadge" class="hidden text-[10px] font-mono bg-emerald-900/50 text-emerald-300 px-2 py-1 rounded border border-emerald-500/30">Total System Tokens: --</span>
+                </div>
+                <div id="scoreBadge" class="text-4xl font-black mt-2">-- / 100</div>
+                <div id="verdictText" class="text-sm text-slate-300 mt-3 leading-relaxed font-medium"></div>
+            </div>
+            <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800">
+                <span class="text-xs text-slate-400">Profiler Targeted Domains</span>
+                <ul id="targetsList" class="text-xs text-slate-300 mt-3 space-y-2 max-h-40 overflow-y-auto custom-scroll pr-2"></ul>
+            </div>
+        </div>
+
+        <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800 space-y-3">
+            <h3 class="text-sm font-bold text-amber-400">Adversarial Courtroom Transcript</h3>
+            <div id="transcriptBox" class="mt-4 space-y-4 max-h-[500px] overflow-y-auto custom-scroll pr-2"></div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800 space-y-3">
+                <h3 class="text-sm font-bold text-indigo-400">Validated Timeline</h3>
+                <div id="provenanceChain" class="mt-4 max-h-80 overflow-y-auto custom-scroll pr-2"></div>
+            </div>
+            <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800 space-y-3">
+                <h3 class="text-sm font-bold text-sky-400">Local Domain Coverage</h3>
+                <div id="localCoverageList" class="space-y-3 text-xs max-h-80 overflow-y-auto custom-scroll pr-2"></div>
+            </div>
+            <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800 space-y-3">
+                <h3 class="text-sm font-bold text-emerald-400">Global Wire Verdicts</h3>
+                <div id="wiresList" class="mt-2 space-y-3 text-xs max-h-80 overflow-y-auto custom-scroll pr-2"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentThreadId = null;
+        
+        const nodeToStep = {
+            'ingestion': { id: 'step-ingest', text: '1. Ingestion: Extracting claims...' },
+            'media_intelligence': { id: 'step-source', text: '2. Media Profiler: AI sources...' },
+            'plausibility': { id: 'step-plausibility', text: '3. Plausibility Gate: Logic check...' },
+            'provenance_crawler': { id: 'step-crawler', text: '4. Web Surfer: Tracing timeline...' },
+            'geolocal_search': { id: 'step-geolocal', text: '5. Local Agent: Targeted domains...' },
+            'global_wire': { id: 'step-wires', text: '6. Global Authorities: Wires...' },
+            'adversarial_courtroom': { id: 'step-court', text: '7. Red vs Blue Live Debate...' },
+            'synthesis': { id: 'step-synthesis', text: '8. Supreme Judge: Finalizing...' }
+        };
+
+        function resetUI() {
+            document.getElementById('results').classList.add('hidden');
+            document.getElementById('hitlBox').classList.add('hidden');
+            document.getElementById('thinkingSteps').classList.remove('hidden');
+            
+            const thinkDetails = document.getElementById('thinkDetails');
+            thinkDetails.classList.remove('hidden');
+            thinkDetails.setAttribute('open', '');
+            document.getElementById('thinkLogs').innerHTML = '';
+            document.getElementById('thinkTitle').innerText = 'Initializing Agentic Flow...';
+            document.getElementById('thinkSpinner').classList.remove('hidden');
+
+            document.getElementById('startBtn').disabled = true;
+            document.getElementById('startBtn').classList.add('opacity-50');
+            document.getElementById('headerStatus').innerText = 'Processing...';
+            document.getElementById('tokenAuditBadge').classList.add('hidden');
+            
+            const ul = document.getElementById('stepList');
+            ul.innerHTML = Object.values(nodeToStep).map((s, idx) => `
+                <li id="${s.id}" class="flex items-center opacity-40 transition-opacity duration-500 py-1">
+                    <span class="status-icon mr-3 text-slate-500">${idx === 0 ? '<span class="spinner" style="border-top-color:#10b981; width:12px; height:12px;"></span>' : '○'}</span>
+                    <span class="step-text">${s.text}</span>
+                    <span class="step-result ml-auto text-[10px] text-emerald-400 font-bold"></span>
+                </li>
+            `).join('');
+        }
+
+        async function readStream(response) {
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder("utf-8");
+            let buffer = '';
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                let parts = buffer.split('\n\n');
+                buffer = parts.pop(); 
+                for (let part of parts) {
+                    if (part.startsWith('data: ')) {
+                        try {
+                            const data = JSON.parse(part.substring(6));
+                            handleStreamEvent(data);
+                        } catch(e) {}
+                    }
+                }
+            }
+        }
+
+        async function startAudit() {
+            const headline = document.getElementById('headline').value.trim();
+            const rawText = document.getElementById('rawText').value.trim();
+            const inputUrl = document.getElementById('inputUrl').value.trim();
+            if (!headline && !rawText) return alert('Please enter at least a Headline or Article Text.');
+            resetUI();
+            try {
+                const res = await fetch('/api/start_stream', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ headline, raw_text: rawText, input_url: inputUrl })
+                });
+                await readStream(res);
+            } catch (e) {
+                alert('Connection Error: ' + e);
+            } finally {
+                document.getElementById('startBtn').disabled = false;
+                document.getElementById('startBtn').classList.remove('opacity-50');
+            }
+        }
+
+        async function submitDefense() {
+            const defense = document.getElementById('defenseInput').value.trim();
+            if (!defense) return;
+
+            document.getElementById('hitlBox').classList.add('hidden');
+            document.getElementById('thinkDetails').setAttribute('open', '');
+            document.getElementById('thinkTitle').innerText = 'Resuming Flow...';
+            document.getElementById('thinkSpinner').classList.remove('hidden');
+
+            const res = await fetch('/api/resume_stream', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ thread_id: currentThreadId, user_response: defense })
+            });
+            await readStream(res);
+        }
+
+        function handleStreamEvent(data) {
+            if (data.type === 'init') {
+                currentThreadId = data.thread_id;
+            } 
+            else if (data.type === 'log') {
+                const logsBox = document.getElementById('thinkLogs');
+                const p = document.createElement('div');
+                
+                if (data.message.includes('[Fallback')) {
+                    p.className = "text-amber-400 font-bold ml-2 my-1";
+                    p.innerText = data.message;
+                } else if (data.message.includes('[Fatal]')) {
+                    p.className = "text-rose-500 font-bold ml-2 my-1";
+                    p.innerText = data.message;
+                } else if (data.message.includes('🧠 Judge Logic:')) {
+                    p.className = "text-amber-300 ml-4 border-l-2 border-amber-500/30 pl-3 py-1 my-2 italic leading-relaxed text-[11px]";
+                    p.innerText = data.message.replace(' └─ ', '');
+                } else if (data.message.includes('[Blue]')) {
+                    p.className = "text-sky-400 font-bold ml-2 my-1";
+                    p.innerText = data.message;
+                } else if (data.message.includes('[Red]')) {
+                    p.className = "text-rose-400 font-bold ml-2 my-1";
+                    p.innerText = data.message;
+                } else if (data.message.includes('🔵') || data.message.includes('🔴') || data.message.includes('⚖️')) {
+                    p.className = "text-slate-200 font-semibold mt-2";
+                    p.innerText = data.message;
+                } else {
+                    p.className = "text-slate-400";
+                    p.innerText = "> " + data.message;
+                }
+                logsBox.appendChild(p);
+                logsBox.scrollTop = logsBox.scrollHeight;
+            } 
+            else if (data.type === 'node_complete') {
+                const stepInfo = nodeToStep[data.node];
+                if (!stepInfo) return;
+                
+                const li = document.getElementById(stepInfo.id);
+                li.classList.remove('opacity-40');
+                li.querySelector('.status-icon').innerText = '✓';
+                li.querySelector('.status-icon').className = 'status-icon mr-3 text-emerald-400 font-bold';
+                
+                const resultSpan = li.querySelector('.step-result');
+                const state = data.state;
+                if(data.node === 'ingestion' && state.atomic_claims) resultSpan.innerText = `${state.atomic_claims.length} Claims`;
+                if(data.node === 'media_intelligence' && state.target_local_domains) resultSpan.innerText = `${state.target_global_wires.length}W, ${state.target_local_domains.length}L`;
+                if(data.node === 'plausibility' && state.plausibility) resultSpan.innerText = `Absurdity: ${state.plausibility.absurdity_score}`;
+                
+                if(data.node === 'provenance_crawler' && state.nodes) {
+                    const validNodes = Object.values(state.nodes).filter(n => n.url && n.url !== 'undefined' && n.publisher && n.publisher !== 'undefined');
+                    resultSpan.innerText = `${validNodes.length} Nodes`;
+                }
+                if(data.node === 'geolocal_search' && state.local_coverage) resultSpan.innerText = `${state.local_coverage.length} Matches`;
+                if(data.node === 'adversarial_courtroom' && state.debate_transcript) resultSpan.innerText = `Debate Done`;
+                if(data.node === 'synthesis' && state.composite_credibility_score !== undefined) resultSpan.innerText = `Score: ${state.composite_credibility_score}`;
+
+                const keys = Object.keys(nodeToStep);
+                const nextIdx = keys.indexOf(data.node) + 1;
+                if(nextIdx < keys.length) {
+                    const nextLi = document.getElementById(nodeToStep[keys[nextIdx]].id);
+                    nextLi.classList.remove('opacity-40');
+                    nextLi.querySelector('.status-icon').innerHTML = '<span class="spinner" style="border-top-color:#10b981; width:12px; height:12px;"></span>';
+                }
+            }
+            else if (data.type === 'interrupt') {
+                const intr = data.interrupt_data;
+                const hitlBox = document.getElementById('hitlBox');
+                hitlBox.classList.remove('hidden');
+                
+                // تزریق سوال و دلایل هوش مصنوعی به کادر
+                document.getElementById('hitlPrompt').innerText = intr.prompt || "Please provide justification or type 'stop':";
+                if (intr.reasons && intr.reasons.length > 0) {
+                    document.getElementById('hitlReasons').innerHTML = intr.reasons.map(r => `• ${r}`).join('<br><br>');
+                } else {
+                    document.getElementById('hitlReasons').innerHTML = '';
+                }
+                
+                document.getElementById('thinkSpinner').classList.add('hidden');
+                document.getElementById('thinkTitle').innerText = 'Paused for Human Input';
+                document.getElementById('thinkTitle').className = "text-amber-400";
+            }
+            else if (data.type === 'done') {
+                document.getElementById('thinkSpinner').classList.add('hidden');
+                document.getElementById('thinkTitle').innerText = 'Verdict Delivered';
+                document.getElementById('thinkTitle').className = "text-emerald-400";
+                document.getElementById('thinkDetails').removeAttribute('open'); 
+                document.getElementById('headerStatus').innerText = 'Audit Complete';
+                
+                renderFinalResults(data.state);
+            }
+        }
+
+        function renderFinalResults(st) {
+            document.getElementById('results').classList.remove('hidden');
+            const sc = st.composite_credibility_score ?? 0;
+            const scBadge = document.getElementById('scoreBadge');
+            scBadge.innerText = `${sc} / 100`;
+            scBadge.className = sc >= 70 ? 'text-4xl font-black text-emerald-400 mt-2' : (sc >= 45 ? 'text-4xl font-black text-amber-400 mt-2' : 'text-4xl font-black text-rose-500 mt-2');
+            
+            document.getElementById('verdictText').innerHTML = marked.parse(st.credibility_verdict + " — " + st.final_audit_report);
+
+            if(st.total_tokens > 0) {
+                document.getElementById('tokenAuditBadge').innerText = `Total System Tokens: ${st.total_tokens.toLocaleString()}`;
+                document.getElementById('tokenAuditBadge').classList.remove('hidden');
+            }
+
+            const allTargets = (st.target_global_wires || []).concat(st.target_local_domains || []);
+            document.getElementById('targetsList').innerHTML = allTargets.length ? allTargets.map(d => `
+                <li class="flex justify-between items-center bg-slate-800/40 p-2 rounded border border-slate-700/50">
+                    <span class="font-mono text-sky-300 text-[11px]">${d.domain}</span>
+                    <span class="text-[9px] px-1.5 py-0.5 bg-slate-700 rounded text-slate-300" title="${d.bias_profile}">Trust: ${d.trust_weight_score}</span>
+                </li>
+            `).join('') : '<li class="text-slate-500">No specific domains targeted.</li>';
+
+            const transcript = st.debate_transcript || [];
+            document.getElementById('transcriptBox').innerHTML = transcript.length 
+                ? transcript.map(t => {
+                    const isRed = t.includes('RED TEAM');
+                    const rawText = t.replace(/\[ROUND \d+\] (BLUE|RED) TEAM \((.*?)\): /, '');
+                    const htmlText = marked.parse(rawText);
+                    
+                    return `<div class="p-5 rounded-xl border ${isRed ? 'bg-rose-950/20 border-rose-500/30' : 'bg-sky-950/20 border-sky-500/30'}">
+                        <b class="${isRed ? 'text-rose-400' : 'text-sky-400'} block mb-3 text-sm">${isRed ? '🔴 PROSECUTOR (Red Team)' : '🔵 DEFENSE (Blue Team)'}</b>
+                        <div class="prose prose-invert prose-sm max-w-none text-slate-300 leading-relaxed">${htmlText}</div>
+                    </div>`;
+                }).join('') : '<div class="text-slate-500">No debate transcript recorded.</div>';
+
+            const wires = st.global_wire_coverage || [];
+            document.getElementById('wiresList').innerHTML = wires.length 
+                ? wires.map(w => `
+                    <div class="p-3 rounded-xl border ${w.status.includes('REFUTED') ? 'bg-rose-950/40 border-rose-500/50' : 'bg-slate-800/80 border-slate-700'} space-y-1">
+                        <div class="flex justify-between items-center"><b class="text-white">${w.agency}</b><span class="text-[10px] font-bold px-2 py-0.5 rounded ${w.status.includes('REFUTED') ? 'bg-rose-500 text-white' : 'bg-emerald-500/20 text-emerald-400'}">${w.status}</span></div>
+                        <div class="text-slate-300 text-[11px] font-medium leading-snug">${w.title}</div>
+                    </div>`).join('') : '<div class="text-slate-500 text-xs">No Tier-1 Pickups Found</div>';
+
+            const local = st.local_coverage || [];
+            document.getElementById('localCoverageList').innerHTML = local.length ? local.map(l => `
+                <div class="p-3 bg-slate-800/80 rounded-xl border border-slate-700 space-y-1">
+                    <div class="flex justify-between items-center"><b class="text-sky-300">${l.domain}</b><span class="text-[10px] font-bold px-2 py-0.5 rounded ${l.stance === 'SUPPORTS' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}">${l.stance || 'Covered'}</span></div>
+                    <div class="text-white font-medium text-[11px]">${l.headline}</div>
+                </div>`).join('') : '<div class="text-slate-500">No local coverage matches found.</div>';
+
+            const rawNodes = Object.values(st.nodes || {});
+            const validNodes = rawNodes.filter(n => n.url && n.url !== 'undefined' && n.publisher && n.publisher !== 'undefined');
+            
+            let timelineHTML = validNodes.length ? '<ol class="relative border-l-2 border-indigo-500/30 ml-3 space-y-5">' : '<div class="text-xs text-slate-500">No Web Trail Found.</div>';
+            if (validNodes.length) {
+                timelineHTML += validNodes.map((n, i) => {
+                    const isRoot = n.is_root, dotColor = isRoot ? 'bg-indigo-500' : 'bg-slate-600', ringColor = isRoot ? 'ring-indigo-500/30' : 'ring-slate-800';
+                    return `<li class="ml-5 relative">
+                        <span class="absolute flex items-center justify-center w-3 h-3 ${dotColor} rounded-full -left-[27px] top-1 ring-4 ${ringColor}"></span>
+                        <div class="flex flex-wrap items-center gap-2 mb-1">
+                            <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-indigo-900/50 text-indigo-300 border border-indigo-500/20">${n.publish_timestamp || 'Phase ' + (i+1)}</span>
+                            <span class="text-[10px] font-mono text-emerald-400 border border-emerald-500/20 bg-emerald-900/30 px-2 py-0.5 rounded">${n.tier || 'Reporting Outlet'}</span>
+                        </div>
+                        <h3 class="flex items-center text-sm font-bold text-white mt-1">${n.publisher} ${isRoot ? '<span class="ml-2 text-[9px] bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded uppercase">Origin</span>' : ''}</h3>
+                        <p class="mt-1 text-[11px] text-slate-400 leading-relaxed">${n.title}</p>
+                    </li>`;
+                }).join('');
+                timelineHTML += '</ol>';
+            }
+            document.getElementById('provenanceChain').innerHTML = timelineHTML;
+        }
+    </script>
+</body>
+</html>

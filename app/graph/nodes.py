@@ -68,10 +68,13 @@ def plausibility_node(state: NewsProvenanceState) -> dict:
     
     prompt = """You are a pragmatic News Plausibility Gatekeeper. Your job is to filter out physically impossible claims AND severe causal/behavioral paradoxes.
     
+CRITICAL TIME-BLINDNESS RULE:
+You do NOT have live internet access. If a claim's validity depends purely on recent events, current dates, or changing political roles (e.g., "X is the current president", "Y won the election today"), you MUST assume it is logically possible. Leave factual/temporal verification to the downstream web-search agents. Do NOT flag a claim as absurd just because it contradicts your static training data.
+
 CRITICAL SCORING RUBRIC (0-100):
-0-20: Logical & Consistent. Actions align with standard human, economic, or geopolitical behavior.
+0-20: Logical & Consistent. Includes all time-dependent or factual claims that are physically possible, even if they seem outdated to you.
 21-59: Highly unusual, surprising, or irrational behavior, but technically possible.
-60-100: ABSURD. This strictly includes physical impossibilities, or Severe Causal Incongruity (a drastic outcome that contradicts the premise without any logical bridge).
+60-100: ABSURD. STRICTLY reserved for physical impossibilities (e.g., "humans flying naturally") or Severe Causal Incongruity (a drastic outcome with absolutely zero logical bridge).
 
 Return ONLY JSON:
 {"_internal_thought_process": "...", "is_absurd": true/false, "absurdity_score": integer 0 to 100, "doubt_reasons": ["..."]}"""

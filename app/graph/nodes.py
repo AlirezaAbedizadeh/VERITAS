@@ -65,19 +65,34 @@ def plausibility_node(state: NewsProvenanceState) -> dict:
     claims = state.get("atomic_claims", [])
     total_tokens = 0
     logs = ["[Sanity Gate] Checking claim plausibility (Physics & Causal Logic)..."]
-    
-    prompt = """You are a pragmatic News Plausibility Gatekeeper. Your job is to filter out physically impossible claims AND severe causal/behavioral paradoxes.
-    
-CRITICAL TIME-BLINDNESS RULE:
-You do NOT have live internet access. If a claim's validity depends purely on recent events, current dates, or changing political roles (e.g., "X is the current president", "Y won the election today"), you MUST assume it is logically possible. Leave factual/temporal verification to the downstream web-search agents. Do NOT flag a claim as absurd just because it contradicts your static training data.
+    prompt = """You are a closed-world logic evaluator. Analyze claims purely on intrinsic logical consistency and reality-grounding, without external search.
 
-CRITICAL SCORING RUBRIC (0-100):
-0-20: Logical & Consistent. Includes all time-dependent or factual claims that are physically possible, even if they seem outdated to you.
-21-59: Highly unusual, surprising, or irrational behavior, but technically possible.
-60-100: ABSURD. STRICTLY reserved for physical impossibilities (e.g., "humans flying naturally") or Severe Causal Incongruity (a drastic outcome with absolutely zero logical bridge).
+CORE CONCEPT:
+Differentiate between "inherently imaginary/impossible" and "plausible but unverified". The exact score you assign MUST be carefully calibrated based on the following scale. Do not pick random numbers.
 
-Return ONLY JSON:
-{"_internal_thought_process": "...", "is_absurd": true/false, "absurdity_score": integer 0 to 100, "doubt_reasons": ["..."]}"""
+CALIBRATED SCORING RUBRIC (0-100):
+
+Score 0-49 (Plausible / Needs Search - is_absurd: false):
+- 0-15: Completely mundane, everyday events (e.g., accidents, weather, routine politics).
+- 16-35: Notable, historically dependent, or specific claims (e.g., historical deaths, specific geopolitical roles, current events).
+- 36-49: Highly unusual, surprising, or fringe claims that are still technically bound by physical reality and strictly require a search engine to verify or debunk.
+
+Score 50-100 (Fictional / Absurd - is_absurd: true):
+- 50-70: Logical contradictions or semantic category mistakes (e.g., assigning a physical property to an abstract concept).
+- 71-89: Clear violations of fundamental terrestrial physics, biology, or spatial limitations.
+- 90-100: Pure surrealism, cosmic impossibilities, or absolute nonsense.
+
+OUTPUT FORMAT: You MUST return ONLY a valid JSON object strictly matching this exact JSON Schema:
+{
+  "type": "object",
+  "properties": {
+    "_internal_thought_process": {"type": "string", "description": "Justify the exact score based on the rubric. Explain why it falls into that specific numeric range."},
+    "is_absurd": {"type": "boolean", "description": "true if score >= 50, otherwise false"},
+    "absurdity_score": {"type": "integer"},
+    "doubt_reasons": {"type": "array", "items": {"type": "string"}}
+  },
+  "required": ["_internal_thought_process", "is_absurd", "absurdity_score", "doubt_reasons"]
+}"""
     
     fallback = {"_internal_thought_process": "Fallback logic triggered. Defaulting to safe passage.", "is_absurd": False, "absurdity_score": 0, "doubt_reasons": []}
     
@@ -92,23 +107,40 @@ Return ONLY JSON:
     updates = {"plausibility": res, "total_tokens": total_tokens, "audit_logs": logs}
     
     if res.get("absurdity_score", 0) >= 60:
-        user_defense = interrupt({"type": "plausibility_alert", "absurdity_score": res["absurdity_score"], "reasons": res.get("doubt_reasons", []), "prompt": "Flagged as scientifically or causally implausible. Provide justification:"})
+        user_defense = interrupt({"type": "plausibility_alert", "absurdity_score": res["absurdity_score"], "reasons": res.get("doubt_reasons", []), "prompt": "Flagged as implausible. Provide justification:"})
         
+        defense_text = str(user_defense).strip().lower()
+        if defense_text in ["stop", "exit", "quit", "cancel"]:
+            updates["early_exit_triggered"] = True
+            updates["early_exit_report"] = "Audit halted explicitly by user at defense prompt."
+            return updates
+            
         eval_logs = []
         defense_eval, t2 = call_llm_json("""Judge if defense reconciles the logical/causal contradiction. Return JSON: {"updated_verdict": "...", "recalculated_absurdity": int}""", f"Defense: {user_defense}", {"recalculated_absurdity": 35, "updated_verdict": "Reviewed."}, "INGESTION_MODEL", eval_logs)
         updates["total_tokens"] += t2
         updates["audit_logs"].extend(eval_logs)
         updates["user_defense_eval"] = defense_eval
         
-        if interrupt({"type": "proceed_confirmation", "eval_summary": defense_eval.get("updated_verdict"), "recalculated_absurdity": defense_eval.get("recalculated_absurdity"), "prompt": "Proceed or exit?"}) in ["stop", "توقف"]:
+        user_decision = interrupt({
+            "type": "proceed_confirmation", 
+            "eval_summary": defense_eval.get("updated_verdict"), 
+            "recalculated_absurdity": defense_eval.get("recalculated_absurdity"), 
+            "prompt": "Proceed or exit?"
+        })
+        
+        decision_text = str(user_decision).strip().lower()
+        if decision_text in ["stop", "توقف", "exit", "quit", "cancel", "no", "نه", "خیر", "خروج"]:
             updates["early_exit_triggered"] = True
             updates["early_exit_report"] = "Audit halted at sanity gate."
             
     return updates
 
 def route_after_plausibility(state: NewsProvenanceState): 
-    return "early_exit" if state.get("early_exit_triggered", False) else "provenance_crawler"
 
+    is_halted = state.get("early_exit_triggered")
+    if is_halted:
+        return "early_exit"
+    return "provenance_crawler"
 def early_exit_node(state: NewsProvenanceState) -> dict:
     return {"composite_credibility_score": 10, "credibility_verdict": "Terminated at Sanity Gate", "final_audit_report": state.get("early_exit_report", "Halted early.")}
 

@@ -11,7 +11,8 @@ class NewsProvenanceState(TypedDict, total=False):
     input_url: str
     headline: str
     raw_text: str
-    
+    early_exit_triggered: bool
+    early_exit_report: str
     user_summary: str
     atomic_claims: List[Dict[str, Any]]
     keywords_en: List[str]

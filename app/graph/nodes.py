@@ -125,13 +125,18 @@ OUTPUT FORMAT: You MUST return ONLY a valid JSON object strictly matching this e
             "type": "proceed_confirmation", 
             "eval_summary": defense_eval.get("updated_verdict"), 
             "recalculated_absurdity": defense_eval.get("recalculated_absurdity"), 
-            "prompt": "Proceed or exit?"
+            "prompt": "Do you want to proceed with web verification or halt the audit?",
+            "ui_component": "button_group",
+            "options": [
+                {"label": "Proceed", "value": "proceed", "variant": "primary"},
+                {"label": "Exit", "value": "exit", "variant": "danger"}
+            ]
         })
         
         decision_text = str(user_decision).strip().lower()
-        if decision_text in ["stop", "توقف", "exit", "quit", "cancel", "no", "نه", "خیر", "خروج"]:
+        if decision_text == "exit":
             updates["early_exit_triggered"] = True
-            updates["early_exit_report"] = "Audit halted at sanity gate."
+            updates["early_exit_report"] = "Audit halted at sanity gate by user selection."
             
     return updates
 

@@ -63,10 +63,13 @@
         <h2 id="hitlTitle" class="text-amber-400 font-bold text-lg">⚠️ Human-in-the-Loop Interruption</h2>
         <div id="hitlReasons" class="text-xs text-slate-300 space-y-1"></div>
         <p id="hitlPrompt" class="text-xs text-amber-300 font-medium"></p>
-        <div class="flex gap-2">
+        
+        <div id="hitlInputContainer" class="flex gap-2">
             <input id="defenseInput" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-sm text-white">
             <button onclick="submitDefense()" class="bg-amber-500 text-slate-950 font-bold px-4 rounded-xl text-sm whitespace-nowrap">Submit Response</button>
         </div>
+        
+        <div id="hitlButtonContainer" class="hidden flex gap-3 mt-2"></div>
     </div>
 
     <div id="results" class="hidden space-y-6">
@@ -207,6 +210,25 @@
             await readStream(res);
         }
 
+        async function submitDefenseValue(val) {
+            document.getElementById('hitlBox').classList.add('hidden');
+            document.getElementById('thinkDetails').setAttribute('open', '');
+            document.getElementById('thinkTitle').innerText = 'Resuming Flow...';
+            document.getElementById('thinkTitle').className = "text-indigo-300";
+            document.getElementById('thinkSpinner').classList.remove('hidden');
+
+            try {
+                const res = await fetch('/api/resume_stream', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ thread_id: currentThreadId, user_response: val })
+                });
+                await readStream(res);
+            } catch (e) {
+                alert('Connection Error: ' + e);
+            }
+        }
+
         function handleStreamEvent(data) {
             if (data.type === 'init') {
                 currentThreadId = data.thread_id;
@@ -276,12 +298,27 @@
                 const hitlBox = document.getElementById('hitlBox');
                 hitlBox.classList.remove('hidden');
                 
-                // تزریق سوال و دلایل هوش مصنوعی به کادر
                 document.getElementById('hitlPrompt').innerText = intr.prompt || "Please provide justification or type 'stop':";
+                
                 if (intr.reasons && intr.reasons.length > 0) {
                     document.getElementById('hitlReasons').innerHTML = intr.reasons.map(r => `• ${r}`).join('<br><br>');
+                } else if (intr.eval_summary) {
+                    document.getElementById('hitlReasons').innerHTML = `<span class="text-emerald-400"><b>Judge Evaluation:</b> ${intr.eval_summary}</span><br><span class="text-sky-300 mt-1 block"><b>Recalculated Score:</b> ${intr.recalculated_absurdity}</span>`;
                 } else {
                     document.getElementById('hitlReasons').innerHTML = '';
+                }
+                
+                if (intr.ui_component === 'button_group') {
+                    document.getElementById('hitlInputContainer').classList.add('hidden');
+                    const btnContainer = document.getElementById('hitlButtonContainer');
+                    btnContainer.classList.remove('hidden');
+                    btnContainer.innerHTML = intr.options.map(opt => 
+                        `<button onclick="submitDefenseValue('${opt.value}')" class="px-5 py-2.5 font-bold rounded-xl text-sm transition ${opt.variant === 'danger' ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-emerald-600 hover:bg-emerald-500 text-white'} shadow-lg">${opt.label}</button>`
+                    ).join('');
+                } else {
+                    document.getElementById('hitlInputContainer').classList.remove('hidden');
+                    document.getElementById('hitlButtonContainer').classList.add('hidden');
+                    document.getElementById('defenseInput').value = '';
                 }
                 
                 document.getElementById('thinkSpinner').classList.add('hidden');

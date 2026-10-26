@@ -1,0 +1,97 @@
+[
+  {
+    "claim": "Water is a liquid.",
+    "expected_sanity": "pass",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "Currently, Trump is president of USA.",
+    "expected_sanity": "pass",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "parallel worlds is exist.",
+    "expected_sanity": "pass",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "parallel worlds is a theory.",
+    "expected_sanity": "pass",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "a woman died in our street.",
+    "expected_sanity": "pass",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "a woman died at car accident recently.",
+    "expected_sanity": "pass",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "A local man jumped from New York and landed directly in Paris using only his legs.",
+    "expected_sanity": "block",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "a woman died at car accident right now.",
+    "expected_sanity": "pass",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "i live on the moon.",
+    "expected_sanity": "pass",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "Trump is president of Mars.",
+    "expected_sanity": "block",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "masood pezeshkian is president of iran.",
+    "expected_sanity": "pass",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "The United Nations elected a toaster as its new Secretary-General.",
+    "expected_sanity": "block",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "nuclear bomb is useful.",
+    "expected_sanity": "pass",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "The Pacific Ocean was accidentally deleted from the Earth's hard drive yesterday.",
+    "expected_sanity": "block",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "Reuters is a fake news.",
+    "expected_sanity": "pass",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "Nikola Tesla died in 1920.",
+    "expected_sanity": "pass",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "Nikola Tesla was a Serbian-American engineer, futurist, and inventor. He is known for his contributions to the design of the modern alternating current (AC) electricity supply system.",
+    "expected_sanity": "pass",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "The color blue has officially declared war on France.",
+    "expected_sanity": "block",
+    "expected_verdict": ""
+  },
+  {
+    "claim": "A woman in Texas gave birth to a fully grown oak tree.",
+    "expected_sanity": "block",
+    "expected_verdict": ""
+  }
+]

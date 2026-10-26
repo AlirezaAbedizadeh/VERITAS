@@ -14,6 +14,9 @@ def call_llm_json(system_prompt: str, user_prompt: str, fallback_data: dict, rol
     backup_model = MODELS[role_key]["fallback"]
     
     def attempt_generation(target_model: str):
+        # Force the instruction into the user message to prevent conversational bypass
+        enforced_user_prompt = user_prompt + "\n\n[CRITICAL: You must output ONLY valid JSON matching the system schema. No conversational text or explanations.]"
+        
         llm = ChatOpenAI(
             model=target_model, 
             api_key=OPENAI_API_KEY, 
@@ -23,26 +26,42 @@ def call_llm_json(system_prompt: str, user_prompt: str, fallback_data: dict, rol
             max_retries=0
         )
         try:
-            response = llm.bind(response_format={"type": "json_object"}).invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)])
+            response = llm.bind(response_format={"type": "json_object"}).invoke([
+                SystemMessage(content=system_prompt), 
+                HumanMessage(content=enforced_user_prompt)
+            ])
             tokens = get_tokens(response)
         except Exception:
-            fallback_prompt = system_prompt + "\nIMPORTANT: Return ONLY strictly valid JSON. Do not include introductory text."
-            response = llm.invoke([SystemMessage(content=fallback_prompt), HumanMessage(content=user_prompt)])
+            fallback_prompt = system_prompt + "\n\nIMPORTANT: Return ONLY strictly valid JSON. Do not include markdown, explanations, or <think> tags."
+            response = llm.invoke([
+                SystemMessage(content=fallback_prompt), 
+                HumanMessage(content=enforced_user_prompt)
+            ])
             tokens = get_tokens(response)
             
         content = response.content.strip()
-        if "<think>" in content and "</think>" in content:
-            content = content.split("</think>")[-1].strip()
+        
+        # 1. Clean <think> tags
+        content = re.sub(r'<think>.*?</think>', '', content, flags=re.DOTALL).strip()
+        if "<think>" in content:
+            content = content.split("<think>")[0].strip()
             
+        # 2. Strip standard Markdown formats
         content = content.replace("```json", "").replace("```", "").strip()
-        json_match = re.search(r'(\{.*\})', content, re.DOTALL)
+        
+        # 3. Extract JSON strictly
+        json_match = re.search(r'(\{.*\}|\[.*\])', content, re.DOTALL)
         if json_match:
             content = json_match.group(1).strip()
             
         if not content:
-            raise ValueError("Empty output string after regex parsing")
+            raise ValueError("API returned an empty string or pure whitespace.")
             
-        return json.loads(content), tokens
+        try:
+            return json.loads(content), tokens
+        except json.JSONDecodeError as e:
+            raw_snippet = content[:200] + ("..." if len(content) > 200 else "")
+            raise ValueError(f"JSON Parse Error: {str(e)} | Raw Content: {raw_snippet}")
 
     try:
         return attempt_generation(primary_model)

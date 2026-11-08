@@ -13,6 +13,9 @@ from app.tools.llm_utils import call_llm_json, get_tokens
 from app.tools.search import call_web_search, agent_web_search
 from app.graph.agents import evaluate_stance_and_relevance, run_deep_search_agent, execute_agent_turn
 
+
+
+
 def ingestion_node(state: NewsProvenanceState) -> dict:
     headline = state.get("headline", "").strip()
     raw_text = state.get("raw_text", "").strip()
@@ -21,50 +24,96 @@ def ingestion_node(state: NewsProvenanceState) -> dict:
         raw_text = scrape_article_and_links(input_url)["text"]
 
     full_content = f"HEADLINE: {headline}\n\nBODY TEXT:\n{raw_text}".strip()
-    system_prompt = """You are a senior geopolitical news intelligence analyst.
-Analyze the article and extract verifiable atomic claims and involved countries.
-Crucially, build a rich "Keyword Bank" for search agents. Extract 6 to 8 highly specific keywords IN ENGLISH. Focus on Proper Nouns, specific technical terms, and core events.
-AND if the provided headline is missing or empty, generate a precise, objective headline.
-Return ONLY JSON:
-{"generated_headline": "...", "user_summary": "...", "atomic_claims": [{"claim_id": "C1", "claim_text": "..."}], "keywords_en": ["Key1", "Key2", "Key3", "Key4", "Key5", "Key6"], "involved_countries": ["Country1"]}"""
     
-    fallback = {"user_summary": headline or raw_text[:200], "atomic_claims": [{"claim_id": "C1", "claim_text": headline or raw_text[:120]}], "keywords_en": [headline[:20]] if headline else ["News"], "involved_countries": []}
+    
+    system_prompt = """You are a senior geopolitical news intelligence analyst.
+CRITICAL MULTILINGUAL RULE: If the input text is in Persian (Farsi) or any other non-English language, you must process it natively but generate summary, claims, and English keywords STRICTLY IN ENGLISH.
+
+Analyze the article and extract verifiable atomic claims and involved countries.
+IMPLICIT GEOGRAPHY DEDUCTION: If the text discusses prominent political figures or state agencies, logically deduce their home country into 'involved_countries'.
+
+Crucially, build a TWO-PART "Keyword Bank" for search agents:
+1. "keywords_en": Extract 4 to 6 highly specific keywords IN ENGLISH.
+2. "keywords_native": Extract 2 to 3 highly specific keywords IN THE NATIVE LANGUAGE of the primary involved country (e.g., Persian/Farsi for Iran, Arabic for Egypt, Russian for Russia). If it is an English-speaking country, just repeat the English keywords.
+
+Return ONLY JSON:
+{"generated_headline": "...", "user_summary": "...", "atomic_claims": [{"claim_id": "C1", "claim_text": "..."}], "keywords_en": ["Key1", "Key2"], "keywords_native": ["کلیدواژه۱", "کلیدواژه۲"], "involved_countries": ["Country1"]}"""
+    
+    fallback = {
+        "user_summary": headline or raw_text[:200], 
+        "atomic_claims": [{"claim_id": "C1", "claim_text": headline or raw_text[:120]}], 
+        "keywords_en": [headline[:20]] if headline else ["News"], 
+        "keywords_native": [headline[:20]] if headline else ["News"],
+        "involved_countries": []
+    }
     
     logs = []
     res, tokens = call_llm_json(system_prompt, full_content, fallback, "INGESTION_MODEL", logs)
     final_headline = headline if headline else res.get("generated_headline", raw_text[:70])
 
     logs.append(f"[Ingestion] Extracted {len(res.get('atomic_claims', []))} claims.")
-    logs.append(f"[Ingestion] Keyword Bank Built: {res.get('keywords_en')}")
+    logs.append(f"[Ingestion] EN Keywords: {res.get('keywords_en')}")
+    logs.append(f"[Ingestion] Native Keywords: {res.get('keywords_native')}")
 
     return {
-        "headline": final_headline, "raw_text": raw_text, "user_summary": res.get("user_summary", fallback["user_summary"]),
-        "atomic_claims": res.get("atomic_claims", fallback["atomic_claims"]), "keywords_en": res.get("keywords_en", fallback["keywords_en"]),
+        "headline": final_headline, 
+        "raw_text": raw_text, 
+        "user_summary": res.get("user_summary", fallback["user_summary"]),
+        "atomic_claims": res.get("atomic_claims", fallback["atomic_claims"]), 
+        "keywords_en": res.get("keywords_en", fallback["keywords_en"]),
+        "keywords_native": res.get("keywords_native", fallback["keywords_native"]),
         "involved_countries": res.get("involved_countries", fallback["involved_countries"]),
         "total_tokens": tokens,
         "audit_logs": logs
     }
 
+
+
+
 def media_intelligence_node(state: NewsProvenanceState) -> dict:
     countries = state.get("involved_countries", [])
     primary_claim = state.get("headline", "")
     countries_context = ", ".join(countries) if countries else "Global Context"
+    
     prompt = """You are a Master Media Profiler. Select authoritative media outlets based on the claim's topic. Provide TWO lists:
-1. "global_wires": Exactly 4 top-tier global authoritative domains.
-2. "local_domains": Maximum 6 regional/specialized domains.
+1. "global_wires": Exactly 10 top-tier global authoritative domains (e.g., reuters.com, apnews.com, bbc.com, aljazeera.com, cnn.com).
+2. "local_domains": Exactly 10 regional/specialized domains corresponding to the provided countries. Distribute these 10 outlets among the regions. Include native/state-run domains when relevant (e.g., farsnews.ir, mehrnews.com, en.irna.ir, tehrantimes.com).
+
 Return ONLY JSON: {"target_global_wires": [{"domain": "...", "bias_profile": "...", "trust_weight_score": 90}], "target_local_domains": [{"domain": "...", "bias_profile": "...", "trust_weight_score": 75}]}"""
-    fallback = {"target_global_wires": [{"domain": "cnn.com", "bias_profile": "Mainstream", "trust_weight_score": 85}, {"domain": "reuters.com", "bias_profile": "Neutral Wire", "trust_weight_score": 95}], "target_local_domains": []}
+    
+    fallback = {
+        "target_global_wires": [
+            {"domain": "cnn.com", "bias_profile": "Mainstream", "trust_weight_score": 85}, 
+            {"domain": "reuters.com", "bias_profile": "Neutral Wire", "trust_weight_score": 95}
+        ], 
+        "target_local_domains": []
+    }
     
     logs = []
-    res, tokens = call_llm_json(prompt, f"Claim Topic: {primary_claim}\nRegions: {countries_context}", fallback, "INGESTION_MODEL", logs)
-    logs.append("[Media Intelligence] Generated custom Trust Weights for sources.")
+    res, tokens = call_llm_json(
+        prompt, 
+        f"Claim Topic: {primary_claim}\nRegions: {countries_context}", 
+        fallback, 
+        "INGESTION_MODEL", 
+        logs
+    )
+    logs.append("[Media Intelligence] Generated custom Trust Weights for 10 Global and 10 Local sources.")
     
-    return {"target_global_wires": res.get("target_global_wires", fallback["target_global_wires"])[:4], "target_local_domains": res.get("target_local_domains", [])[:6], "total_tokens": tokens, "audit_logs": logs}
+    return {
+        "target_global_wires": res.get("target_global_wires", fallback["target_global_wires"])[:10], 
+        "target_local_domains": res.get("target_local_domains", [])[:10], 
+        "total_tokens": tokens, 
+        "audit_logs": logs
+    }
+    
+
+
 
 def plausibility_node(state: NewsProvenanceState) -> dict:
     claims = state.get("atomic_claims", [])
     total_tokens = 0
     logs = ["[Sanity Gate] Checking claim plausibility (Physics & Causal Logic)..."]
+    
     prompt = """You are a closed-world logic evaluator. Analyze claims purely on intrinsic logical consistency and reality-grounding, without external search.
 
 CORE CONCEPT:
@@ -94,7 +143,12 @@ OUTPUT FORMAT: You MUST return ONLY a valid JSON object strictly matching this e
   "required": ["_internal_thought_process", "is_absurd", "absurdity_score", "doubt_reasons"]
 }"""
     
-    fallback = {"_internal_thought_process": "Fallback logic triggered. Defaulting to safe passage.", "is_absurd": False, "absurdity_score": 0, "doubt_reasons": []}
+    fallback = {
+        "_internal_thought_process": "Fallback logic triggered. Defaulting to safe passage.",
+        "is_absurd": False,
+        "absurdity_score": 0,
+        "doubt_reasons": []
+    }
     
     logs_array = []
     res, t1 = call_llm_json(prompt, f"Headline: {state.get('headline', '')}\nClaims: {json.dumps(claims, ensure_ascii=False)}", fallback, "INGESTION_MODEL", logs_array)
@@ -106,17 +160,28 @@ OUTPUT FORMAT: You MUST return ONLY a valid JSON object strictly matching this e
     
     updates = {"plausibility": res, "total_tokens": total_tokens, "audit_logs": logs}
     
-    if res.get("absurdity_score", 0) >= 60:
-        user_defense = interrupt({"type": "plausibility_alert", "absurdity_score": res["absurdity_score"], "reasons": res.get("doubt_reasons", []), "prompt": "Flagged as implausible. Provide justification:"})
+    if res.get("absurdity_score", 0) >= 50:
+        user_defense = interrupt({
+            "type": "plausibility_alert",
+            "absurdity_score": res["absurdity_score"],
+            "reasons": res.get("doubt_reasons", []),
+            "prompt": "Flagged as implausible. Provide justification:"
+        })
         
         defense_text = str(user_defense).strip().lower()
-        if defense_text in ["stop", "exit", "quit", "cancel"]:
+        if defense_text in ["stop", "exit", "quit", "cancel", "توقف", "خروج"]:
             updates["early_exit_triggered"] = True
             updates["early_exit_report"] = "Audit halted explicitly by user at defense prompt."
             return updates
             
         eval_logs = []
-        defense_eval, t2 = call_llm_json("""Judge if defense reconciles the logical/causal contradiction. Return JSON: {"updated_verdict": "...", "recalculated_absurdity": int}""", f"Defense: {user_defense}", {"recalculated_absurdity": 35, "updated_verdict": "Reviewed."}, "INGESTION_MODEL", eval_logs)
+        defense_eval, t2 = call_llm_json(
+            """Judge if defense reconciles the logical/causal contradiction. Return JSON: {"updated_verdict": "...", "recalculated_absurdity": int}""",
+            f"Defense: {user_defense}",
+            {"recalculated_absurdity": 35, "updated_verdict": "Reviewed."},
+            "INGESTION_MODEL",
+            eval_logs
+        )
         updates["total_tokens"] += t2
         updates["audit_logs"].extend(eval_logs)
         updates["user_defense_eval"] = defense_eval
@@ -134,20 +199,23 @@ OUTPUT FORMAT: You MUST return ONLY a valid JSON object strictly matching this e
         })
         
         decision_text = str(user_decision).strip().lower()
-        if decision_text == "exit":
+        if decision_text in ["stop", "توقف", "exit", "quit", "cancel", "no", "نه", "خیر", "خروج"]:
             updates["early_exit_triggered"] = True
             updates["early_exit_report"] = "Audit halted at sanity gate by user selection."
             
     return updates
 
 def route_after_plausibility(state: NewsProvenanceState): 
-
     is_halted = state.get("early_exit_triggered")
     if is_halted:
         return "early_exit"
     return "provenance_crawler"
+
 def early_exit_node(state: NewsProvenanceState) -> dict:
     return {"composite_credibility_score": 10, "credibility_verdict": "Terminated at Sanity Gate", "final_audit_report": state.get("early_exit_report", "Halted early.")}
+
+
+
 
 def provenance_crawler_node(state: NewsProvenanceState) -> dict:
     logs = ["[Crawler] Deploying Autonomous Web Surfer to map the chronological evolution..."]
@@ -165,16 +233,19 @@ def provenance_crawler_node(state: NewsProvenanceState) -> dict:
     llm_with_tools = get_llm(primary_model)
     active_model = primary_model
     
-    hint = f"Initial URL: {input_url}" if input_url else f"Start by searching: {', '.join(keywords_en[:3])}"
+    hint = f"Initial URL to read first: {input_url}" if input_url else f"Start by searching: {', '.join(keywords_en[:2])}"
     
-    sys_prompt = """You are an Autonomous Provenance Crawler. Your job is to trace the chronological EVOLUTION of this claim across the web.
-CRITICAL INSTRUCTIONS:
-1. Do not just find the origin. Find how the story changed over time.
-2. Use broad search queries (avoid overly long sentences)."""
     
-    messages = [SystemMessage(content=sys_prompt), HumanMessage(content=f"Claim: {claim}\nHint: {hint}")]
-    for attempt in range(4):
-        logs.append(f"└─ [Crawler Surfer] Exploration Cycle {attempt + 1}/4...")
+    sys_prompt = """You are an Autonomous Investigative Web Surfer mapping the chronological timeline of a news story.
+MANDATORY WORKFLOW:
+1. If an initial URL is provided, call 'read_webpage' on it immediately.
+2. If searching via 'agent_web_search', you MUST inspect the returned URLs and immediately call 'read_webpage' on the top 1-2 most relevant URLs to read full articles and identify exact reporting dates, credited agencies, and quoted sources.
+3. DO NOT just execute search after search. A search MUST be followed by 'read_webpage' to inspect the findings."""
+    
+    messages = [SystemMessage(content=sys_prompt), HumanMessage(content=f"Claim to investigate: {claim}\nHint: {hint}")]
+    
+    for attempt in range(5):  
+        logs.append(f"└─ [Crawler Surfer] Exploration Cycle {attempt + 1}/5...")
         try:
             response = llm_with_tools.invoke(messages)
         except Exception as e:
@@ -189,18 +260,21 @@ CRITICAL INSTRUCTIONS:
                 
         total_tokens += get_tokens(response)
         messages.append(response)
+        
         if not hasattr(response, 'tool_calls') or not response.tool_calls:
             logs.append("   └─ Narrative evolution mapped.")
             break
+            
         for tc in response.tool_calls:
             name, args = tc["name"], tc["args"]
             if name == "agent_web_search":
                 logs.append(f"   ├─ 🔍 Tool Call (Search): '{args.get('query')}'")
                 messages.append(ToolMessage(tool_call_id=tc["id"], content=agent_web_search.invoke({"query": args.get("query")})))
             elif name == "read_webpage":
-                logs.append(f"   ├─ 📖 Tool Call (Read): Opening '{args.get('url')[:50]}...'")
-                messages.append(ToolMessage(tool_call_id=tc["id"], content=read_webpage.invoke({"url": args.get("url")})))
-
+                raw_url = args.get("url", "")
+                logs.append(f"   ├─ 📖 Tool Call (Read Page): Opening '{raw_url[:60]}...'")
+                messages.append(ToolMessage(tool_call_id=tc["id"], content=read_webpage.invoke({"url": raw_url})))
+                
     eval_prompt = """Based on the ACTUAL web pages and search results you just read above, map the chronological timeline. 
 CRITICAL: You MUST use the ACTUAL URLs, Titles, and Publishers you found. Do NOT invent 'example.com' or fake dates. If you found nothing, return empty objects.
 Return ONLY JSON: {"nodes": {"<actual_url>": {"url": "<actual_url>", "publisher": "<actual_domain>", "title": "<actual_title>", "publish_timestamp": "YYYY-MM-DD", "tier": "Media", "is_root": bool}}, "edges": [], "root_node_url": "<oldest_url>"}"""
@@ -238,58 +312,111 @@ Return ONLY JSON: {"nodes": {"<actual_url>": {"url": "<actual_url>", "publisher"
     nodes, edges, root = res_json.get("nodes", {}), res_json.get("edges", []), res_json.get("root_node_url")
     return {"nodes": nodes, "edges": edges, "root_node_url": root, "total_tokens": total_tokens, "audit_logs": logs}
 
-def geolocal_search_node(state: NewsProvenanceState) -> dict:
-    logs = ["[GeoSearch] Deploying Deep Search Agent to scan profiled regional outlets..."]
-    targets, claims = state.get("target_local_domains", []), state.get("atomic_claims", [])
-    primary_claim = claims[0].get("claim_text", "") if claims else state.get("headline", "")
-    local_cov, total_tokens = [], 0
 
-    if targets:
-        domains_str = ", ".join([d.get("domain", "") for d in targets])
-        keywords_bank = ", ".join(state.get("keywords_en", []))
-        hint = f"Include these domain names in your search query to find local coverage: {domains_str}. Keywords: {keywords_bank}"
-        agent_res = run_deep_search_agent(primary_claim, hint, max_attempts=3)
-        logs.extend(agent_res["agent_logs"])
-        total_tokens += agent_res.get("tokens", 0)
-        r = agent_res["result"]
-        if r.get("verdict") == "SUPPORTS" and r.get("best_matching_url"):
-            matched_domain = urlparse(r.get("best_matching_url")).netloc
-            matched_trust = next((t.get("trust_weight_score", 50) for t in targets if t.get("domain", "") in matched_domain), 50)
-            local_cov.append({"source_name": "Regional Agent", "domain": matched_domain, "url": r.get("best_matching_url"), "headline": r.get("best_matching_title"), "stance": r.get("verdict"), "explanation": r.get("explanation"), "trust_score": matched_trust})
-            logs.append(f"[GeoSearch Confirmed] Match found: {r.get('best_matching_url')} (Trust: {matched_trust})")
-    return {"local_coverage": local_cov, "total_tokens": total_tokens, "audit_logs": logs}
 
-def global_wire_node(state: NewsProvenanceState) -> dict:
-    logs = ["[GlobalWire] Scanning dynamically selected Tier-1 international newsrooms..."]
-    claims, kw = state.get("atomic_claims", []), " ".join([k.replace(":", "").replace("-", "") for k in state.get("keywords_en", [])[:3]])
+
+
+
+
+def base_search_pipeline(state: NewsProvenanceState, target_key: str, coverage_key: str, node_label: str) -> dict:
+    """
+    تابع یکپارچه برای انجام جستجو بر اساس منطق موفق Global Wire.
+    """
+    logs = [f"[{node_label}] Scanning assigned domains using optimized global logic..."]
+    
+    
+    claims = state.get("atomic_claims", [])
+    kw = " ".join([k.replace(":", "").replace("-", "") for k in state.get("keywords_en", [])[:3]])
     primary_claim = claims[0].get("claim_text", "") if claims else state.get("headline", "")
-    global_targets, wire_coverage, debunked_flag = state.get("target_global_wires", []), [], False
+    
+    
+    targets = state.get(target_key, [])
+    
+    coverage = []
     total_tokens = 0
+    debunked_flag = False
 
-    for target in global_targets:
-        wire = target.get("domain")
+    for target in targets:
+        domain = target.get("domain")
         trust_weight = target.get("trust_weight_score", 50)
-        if not wire: continue
-        search_query = f"{kw} {wire.split('.')[0]}"
+        if not domain: continue
+
+        
+        domain_name = domain.split('.')[0]
+        search_query = f"{kw} {domain_name}"
         hits, _ = call_web_search(search_query, max_results=2)
+
         for h in hits:
             stance_res, t_tokens = evaluate_stance_and_relevance(primary_claim, h["title"], h["content"])
             total_tokens += t_tokens
             verdict = stance_res.get("verdict")
-            logs.append(f" └─ ⚖️ Stance Logic ({wire}): {stance_res.get('_internal_thought_process', '')[:120]}...")
+            logs.append(f" └─ ⚖️ Stance Logic ({domain}): {stance_res.get('_internal_thought_process', '')[:120]}...")
+            
             if verdict == "UNRELATED": continue
+            
             if verdict == "REFUTES_DEBUNKS":
                 debunked_flag = True
-                wire_coverage.append({"agency": wire, "title": h["title"], "status": "❌ REFUTED / DEBUNKED AS RUMOR", "trust_score": trust_weight, "explanation": stance_res.get("explanation")})
-                logs.append(f"[GlobalWire Alert] 🚨 {wire} (Trust: {trust_weight}) classified this claim as a false rumor!")
+                status = "❌ REFUTED / DEBUNKED AS RUMOR"
+                logs.append(f"[{node_label} Alert] 🚨 {domain} classified this claim as a false rumor!")
+            else:
+                status = "✅ VERIFIED & SUPPORTED"
+                logs.append(f"[{node_label} Corroborated] ✅ {domain} confirmed the event.")
+
+            
+            coverage.append({
+                "agency": domain,          
+                "domain": domain,          
+                "title": h["title"],       
+                "headline": h["title"],    
+                "status": status,
+                "stance": verdict,
+                "trust_score": trust_weight,
+                "explanation": stance_res.get("explanation")
+            })
+            
+            
+            if verdict == "REFUTES_DEBUNKS":
                 break
-            if verdict == "SUPPORTS":
-                wire_coverage.append({"agency": wire, "title": h["title"], "status": "✅ VERIFIED & SUPPORTED", "trust_score": trust_weight, "explanation": stance_res.get("explanation")})
-                logs.append(f"[GlobalWire Corroborated] ✅ {wire} confirmed the event (Trust: {trust_weight}).")
-                
-    passed = len([w for w in wire_coverage if "VERIFIED" in w["status"]]) > 0 and not debunked_flag
-    logs.append(f"[GlobalWire Gate] Result: {'PASSED' if passed else 'PENDING / DEFICIT'}")
-    return {"global_wire_coverage": wire_coverage, "global_gate_passed": passed, "is_debunked_by_wires": debunked_flag, "total_tokens": total_tokens, "audit_logs": logs}
+
+    return {
+        coverage_key: coverage,
+        "is_debunked_by_wires": debunked_flag,
+        "total_tokens": total_tokens,
+        "audit_logs": logs
+    }
+
+
+def geolocal_search_node(state: NewsProvenanceState) -> dict:
+    
+    current_targets = state.get("target_local_domains", [])
+    timeline_nodes = state.get("nodes", {})
+    existing_domains = [t.get("domain") for t in current_targets]
+    
+    for url_key, node_data in timeline_nodes.items():
+        domain = node_data.get("publisher")
+        if domain and domain not in existing_domains:
+            current_targets.append({"domain": domain, "bias_profile": "Timeline", "trust_weight_score": 60})
+            existing_domains.append(domain)
+            
+    
+    state["target_local_domains"] = current_targets
+    
+    
+    return base_search_pipeline(state, "target_local_domains", "local_coverage", "GeoLocal")
+
+
+def global_wire_node(state: NewsProvenanceState) -> dict:
+    
+    result = base_search_pipeline(state, "target_global_wires", "global_wire_coverage", "GlobalWire")
+    
+    
+    wire_coverage = result["global_wire_coverage"]
+    passed = len([w for w in wire_coverage if "VERIFIED" in w.get("status", "")]) > 0 and not result["is_debunked_by_wires"]
+    result["global_gate_passed"] = passed
+    
+    return result
+
+
 
 def adversarial_courtroom_node(state: NewsProvenanceState) -> dict:
     claim = state.get("headline", "")
@@ -339,26 +466,110 @@ def adversarial_courtroom_node(state: NewsProvenanceState) -> dict:
 
     return {"debate_transcript": transcript, "total_tokens": total_tokens_used, "audit_logs": logs}
 
+
+
+
 def synthesis_node(state: NewsProvenanceState) -> dict:
-    is_debunked, wire_cov, local_cov, plaus = state.get("is_debunked_by_wires", False), state.get("global_wire_coverage", []), state.get("local_coverage", []), state.get("plausibility", {})
+    is_debunked = state.get("is_debunked_by_wires", False)
+    wire_cov = state.get("global_wire_coverage", [])
+    local_cov = state.get("local_coverage", [])
+    plaus = state.get("plausibility", {})
     transcript = state.get("debate_transcript", [])
     nodes_timeline = state.get("nodes", {})
-    logs = ["[Synthesis] Waking up Supreme LLM Judge to review all evidence..."]
+    logs = state.get("audit_logs", [])
+    total_tokens = 0
+    
+    
+    
+    
+    logs.append("[Synthesis] Pooling all discovered sources for final distribution...")
+    all_raw_sources = []
+    
+    for n in nodes_timeline.values():
+        if n.get("publisher"):
+            all_raw_sources.append({"publisher": n["publisher"], "title": n.get("title", ""), "origin": "Timeline"})
+            
+    for w in wire_cov:
+        all_raw_sources.append({"publisher": w.get("agency"), "title": w.get("title"), "origin": "Global Search"})
+        
+    for l in local_cov:
+        all_raw_sources.append({"publisher": l.get("domain"), "title": l.get("headline"), "origin": "Local Search"})
+        
+    import re
+    for round_text in transcript:
+        mentions = re.findall(r'\[(.*?)\]\s*-\s*\[(.*?)\]', round_text)
+        for pub, title in mentions:
+            all_raw_sources.append({"publisher": pub, "title": title, "origin": "Courtroom Debate"})
 
-    judge_prompt = """You are the Supreme Synthesis Arbitrator. 
-Review the Debate Transcript, the Timeline Nodes, and the Local/Global coverage.
-CRITICAL RULES:
-1. READ THE RED TEAM'S CONCLUSION: If the Red Team (Prosecutor) ADMITS they cannot debunk the claim and explicitly states it is VERIFIED or TRUE, you MUST score the claim very high (e.g., 85-100).
-2. OVERRIDE RULE: If the claim was an initial denial, but Red Team or Timeline proved they later admitted to it, the claim is OUTDATED/FALSE. Give score <25.
-3. Ignore "REFUTED" flags from Global Wires IF the Red Team's deep investigation successfully proved the claim is actually true.
-4. Weigh the evidence and 'trust_score' of domains.
+    
+    
+    
+    countries_str = ", ".join(state.get("involved_countries", []))
+    class_prompt = f"""You are a Source Router. Review the provided list of raw sources discovered across all agents.
+The involved countries in this news are: {countries_str}.
+Categorize EVERY source strictly into:
+1. "Local": Regional agencies, state-run media, or local papers from the involved countries.
+2. "Global": International wires or media outside those countries.
 
+Return ONLY JSON:
+{{
+  "Local": [{{"publisher": "...", "title": "...", "origin": "..."}}],
+  "Global": [{{"publisher": "...", "title": "...", "origin": "..."}}]
+}}"""
+
+    class_res, class_tokens = call_llm_json(
+        class_prompt, 
+        json.dumps(all_raw_sources, ensure_ascii=False), 
+        {"Local": [], "Global": []}, 
+        "INGESTION_MODEL", 
+        logs
+    )
+    total_tokens += class_tokens
+    
+    
+    
+    
+    
+    updated_local_coverage = []
+    for s in class_res.get("Local", []):
+        updated_local_coverage.append({
+            "domain": s.get("publisher", "Unknown"),
+            "headline": s.get("title", "Report referenced"),
+            "stance": s.get("stance", "SUPPORTS")  
+        })
+        
+    updated_global_wire = []
+    for s in class_res.get("Global", []):
+        updated_global_wire.append({
+            "agency": s.get("publisher", "Unknown"),
+            "title": s.get("title", "Report referenced"),
+            "status": s.get("status", "✅ VERIFIED & SUPPORTED")
+        })
+
+    
+    
+    
+    logs.append("[Synthesis] Waking up Supreme LLM Judge to review all objective evidence...")
+    judge_prompt = """You are the Supreme Synthesis Arbitrator. Review the evidence and provide an objective score (0-100).
 Return ONLY JSON: 
-{"_internal_thought_process": "1. Did Red Team admit defeat? 2. Final verdict...", "composite_credibility_score": 85, "credibility_verdict": "Verified & Corroborated" | "Debunked/Outdated" | "Unsubstantiated", "final_audit_report": "Comprehensive paragraph explaining the ruling."}"""
-    
-    payload = f"Claim: {state.get('headline', '')}\nAbsurdity: {plaus.get('absurdity_score', 10)}\nTimeline Nodes: {json.dumps(nodes_timeline, ensure_ascii=False)}\nLocal Coverage: {local_cov}\nGlobal Wires: {wire_cov}\nDEBATE TRANSCRIPT:\n" + "\n".join(transcript)
-    
-    judge_res, tokens = call_llm_json(judge_prompt, payload, {"composite_credibility_score": 50, "credibility_verdict": "Fallback Evaluated", "final_audit_report": "System fallback triggered."}, "JUDGE_MODEL", logs)
-    logs.append(f" └─ 🧠 Judge Logic: {judge_res.get('_internal_thought_process', '')[:200]}...")
-    
-    return {"composite_credibility_score": judge_res.get("composite_credibility_score", 50), "credibility_verdict": judge_res.get("credibility_verdict", "Evaluated"), "final_audit_report": judge_res.get("final_audit_report", "Evaluation complete."), "total_tokens": tokens, "audit_logs": logs}
+{
+  "_internal_thought_process": "...", 
+  "composite_credibility_score": integer, 
+  "credibility_verdict": "...", 
+  "final_audit_report": "..."
+}"""
+
+    payload = f"Claim: {state.get('headline', '')}\nLocal (Filtered): {json.dumps(updated_local_coverage)}\nGlobal (Filtered): {json.dumps(updated_global_wire)}\nDebate:\n" + "\n".join(transcript)
+
+    judge_res, judge_tokens = call_llm_json(judge_prompt, payload, {"composite_credibility_score": 50, "credibility_verdict": "Evaluated", "final_audit_report": "System evaluated."}, "JUDGE_MODEL", logs)
+    total_tokens += judge_tokens
+
+    return {
+        "composite_credibility_score": judge_res.get("composite_credibility_score", 50),
+        "credibility_verdict": judge_res.get("credibility_verdict", "Evaluated"),
+        "final_audit_report": judge_res.get("final_audit_report", "Evaluation complete."),
+        "local_coverage": updated_local_coverage,      
+        "global_wire_coverage": updated_global_wire,   
+        "total_tokens": total_tokens,
+        "audit_logs": logs
+    }

@@ -3,9 +3,9 @@ from typing import Annotated, Dict, List, Optional, Set, Any
 from typing_extensions import TypedDict
 from pydantic import BaseModel
 
-# =====================================================================
-# State Schema (LangGraph)
-# =====================================================================
+
+
+
 
 class NewsProvenanceState(TypedDict, total=False):
     input_url: str
@@ -45,12 +45,13 @@ class NewsProvenanceState(TypedDict, total=False):
     composite_credibility_score: int
     credibility_verdict: str
     final_audit_report: str
+    master_classified_sources: Dict[str, List[Dict[str, Any]]]
     
     audit_logs: Annotated[List[str], operator.add]
 
-# =====================================================================
-# API Request Models (FastAPI)
-# =====================================================================
+
+
+
 
 class StartAuditRequest(BaseModel):
     input_url: Optional[str] = ""

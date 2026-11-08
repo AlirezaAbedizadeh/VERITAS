@@ -14,7 +14,7 @@ def call_llm_json(system_prompt: str, user_prompt: str, fallback_data: dict, rol
     backup_model = MODELS[role_key]["fallback"]
     
     def attempt_generation(target_model: str):
-        # Force the instruction into the user message to prevent conversational bypass
+        
         enforced_user_prompt = user_prompt + "\n\n[CRITICAL: You must output ONLY valid JSON matching the system schema. No conversational text or explanations.]"
         
         llm = ChatOpenAI(
@@ -41,15 +41,15 @@ def call_llm_json(system_prompt: str, user_prompt: str, fallback_data: dict, rol
             
         content = response.content.strip()
         
-        # 1. Clean <think> tags
+        
         content = re.sub(r'<think>.*?</think>', '', content, flags=re.DOTALL).strip()
         if "<think>" in content:
             content = content.split("<think>")[0].strip()
             
-        # 2. Strip standard Markdown formats
+        
         content = content.replace("```json", "").replace("```", "").strip()
         
-        # 3. Extract JSON strictly
+        
         json_match = re.search(r'(\{.*\}|\[.*\])', content, re.DOTALL)
         if json_match:
             content = json_match.group(1).strip()

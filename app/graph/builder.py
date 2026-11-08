@@ -39,8 +39,8 @@ def build_veritas_graph():
     builder.add_edge("adversarial_courtroom", "synthesis")
     builder.add_edge("synthesis", END)
 
-    # Compile the graph with memory for interruption capabilities
+    
     return builder.compile(checkpointer=MemorySaver())
 
-# Create a singleton instance to be imported by the FastAPI app
+
 veritas_graph = build_veritas_graph()
